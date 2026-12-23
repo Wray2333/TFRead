@@ -160,8 +160,9 @@ export const EpubReader = forwardRef<ReaderHandle, EpubReaderProps>(function Epu
     renderer.setAttribute('flow', isScroll ? 'scrolled' : 'paginated');
     renderer.setAttribute('max-column-count', '1');
     if (deviceType === 'desktop') {
+      const responsiveMargin = Math.min(28, Math.max(14, Math.floor(window.innerWidth * 0.04)));
       renderer.setAttribute('max-inline-size', `${Math.min(960, Math.max(520, t.pageWidth))}px`);
-      renderer.setAttribute('margin', '28px');
+      renderer.setAttribute('margin', `${responsiveMargin}px`);
       renderer.setAttribute('gap', '6%');
     } else {
       const pad = Math.min(32, Math.max(12, t.pageWidth));
@@ -270,9 +271,19 @@ export const EpubReader = forwardRef<ReaderHandle, EpubReaderProps>(function Epu
           if (!doc) return;
 
           // Wheel / touch scroll inside iframe marks genuine user interaction
-          doc.addEventListener('wheel', () => {
+          let wheelLockUntil = 0;
+          doc.addEventListener('wheel', (we: WheelEvent) => {
             markUserInteraction();
             onHideChrome();
+            if (typographyRef.current.readingMode === 'paginated') {
+              const now = performance.now();
+              if (now < wheelLockUntil) return;
+              const delta = Math.abs(we.deltaY) >= Math.abs(we.deltaX) ? we.deltaY : we.deltaX;
+              if (Math.abs(delta) < 12) return;
+              wheelLockUntil = now + 260;
+              if (delta > 0) void view.next();
+              else void view.prev();
+            }
           }, { passive: true });
 
           let touchStart: { x: number; y: number; time: number } | null = null;

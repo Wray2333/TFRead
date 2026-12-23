@@ -182,6 +182,7 @@ export const TxtReader = forwardRef<ReaderHandle, TxtReaderProps>(function TxtRe
   });
   const suppressScrollReportUntilRef = useRef<number>(0);
   const touchStartRef = useRef<{ x: number; y: number; time: number; dragging: boolean } | null>(null);
+  const wheelLockUntilRef = useRef<number>(0);
   const memCacheRef = useRef<Map<number, TxtChapterContent>>(new Map());
   const loadSeqRef = useRef(0);
 
@@ -727,6 +728,21 @@ export const TxtReader = forwardRef<ReaderHandle, TxtReaderProps>(function TxtRe
     [goNextPage, goPrevPage],
   );
 
+  // Mouse wheel page flip in paginated mode (throttled so 1 notch = 1 page)
+  const handlePaginatedWheel = useCallback(
+    (e: React.WheelEvent<HTMLDivElement>) => {
+      if (typography.readingMode !== 'paginated') return;
+      const now = performance.now();
+      if (now < wheelLockUntilRef.current) return;
+      const delta = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
+      if (Math.abs(delta) < 12) return;
+      wheelLockUntilRef.current = now + 260;
+      if (delta > 0) goNextPage();
+      else goPrevPage();
+    },
+    [goNextPage, goPrevPage, typography.readingMode],
+  );
+
   const fontFamilyCss = getFontFamilyCss(typography.fontFamily);
   const mobilePadX = Math.min(36, Math.max(12, typography.pageWidth));
   const desktopMaxW = Math.min(960, Math.max(520, typography.pageWidth));
@@ -766,8 +782,8 @@ export const TxtReader = forwardRef<ReaderHandle, TxtReaderProps>(function TxtRe
           className="mx-auto min-h-full pt-safe pb-safe"
           style={{
             maxWidth: deviceType === 'desktop' ? `${desktopMaxW}px` : '100%',
-            paddingLeft: deviceType === 'desktop' ? '32px' : `${mobilePadX}px`,
-            paddingRight: deviceType === 'desktop' ? '32px' : `${mobilePadX}px`,
+            paddingLeft: deviceType === 'desktop' ? 'clamp(16px, 4vw, 32px)' : `${mobilePadX}px`,
+            paddingRight: deviceType === 'desktop' ? 'clamp(16px, 4vw, 32px)' : `${mobilePadX}px`,
             paddingTop: 'calc(env(safe-area-inset-top, 0px) + 48px)',
             paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 72px)',
             fontFamily: fontFamilyCss,
@@ -850,6 +866,7 @@ export const TxtReader = forwardRef<ReaderHandle, TxtReaderProps>(function TxtRe
     <div
       className="relative flex h-full w-full flex-col overflow-hidden select-none"
       onClick={handleStageClick}
+      onWheel={handlePaginatedWheel}
       onTouchStart={handleTouchStart}
       onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
@@ -877,8 +894,8 @@ export const TxtReader = forwardRef<ReaderHandle, TxtReaderProps>(function TxtRe
         style={{
           width: '100%',
           maxWidth: deviceType === 'desktop' ? `${desktopMaxW}px` : '100%',
-          paddingLeft: deviceType === 'desktop' ? '32px' : `${mobilePadX}px`,
-          paddingRight: deviceType === 'desktop' ? '32px' : `${mobilePadX}px`,
+          paddingLeft: deviceType === 'desktop' ? 'clamp(16px, 4vw, 32px)' : `${mobilePadX}px`,
+          paddingRight: deviceType === 'desktop' ? 'clamp(16px, 4vw, 32px)' : `${mobilePadX}px`,
           paddingTop: '6px',
           paddingBottom: '8px',
         }}

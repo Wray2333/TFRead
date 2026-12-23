@@ -21,9 +21,13 @@ export function getDeviceId(): string {
 
 export function detectDeviceType(): DeviceType {
   if (typeof window === 'undefined') return 'desktop';
-  const isNarrow = window.innerWidth < 768;
   const isCoarse = window.matchMedia?.('(pointer: coarse)').matches ?? false;
-  return isNarrow || isCoarse ? 'mobile' : 'desktop';
+  const noHover = window.matchMedia?.('(hover: none)').matches ?? false;
+  const mobileUa = /Android|iPhone|iPad|iPod|Mobile|HarmonyOS|Mobi/i.test(
+    navigator.userAgent || '',
+  );
+  // Only classify as mobile on genuine touch/mobile devices (not narrow desktop windows)
+  return isCoarse || noHover || mobileUa ? 'mobile' : 'desktop';
 }
 
 export function useDeviceType(): DeviceType {
@@ -31,12 +35,13 @@ export function useDeviceType(): DeviceType {
 
   useEffect(() => {
     const update = () => setDeviceType(detectDeviceType());
-    window.addEventListener('resize', update);
-    const mq = window.matchMedia?.('(pointer: coarse)');
-    mq?.addEventListener?.('change', update);
+    const mqPointer = window.matchMedia?.('(pointer: coarse)');
+    const mqHover = window.matchMedia?.('(hover: none)');
+    mqPointer?.addEventListener?.('change', update);
+    mqHover?.addEventListener?.('change', update);
     return () => {
-      window.removeEventListener('resize', update);
-      mq?.removeEventListener?.('change', update);
+      mqPointer?.removeEventListener?.('change', update);
+      mqHover?.removeEventListener?.('change', update);
     };
   }, []);
 
