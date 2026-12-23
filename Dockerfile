@@ -19,8 +19,8 @@ COPY web ./web
 
 RUN npm run build
 
-# Prune to server production dependencies only
-RUN npm prune --omit=dev --workspace=server
+# Prune all devDependencies to keep runtime image lean
+RUN npm prune --omit=dev
 
 # ---- Stage 2: Minimal Runtime Image ----
 FROM node:22-slim AS runtime
