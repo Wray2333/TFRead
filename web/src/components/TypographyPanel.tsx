@@ -103,6 +103,37 @@ export function TypographyPanel({
             </div>
           </div>
 
+          {/* Tap-to-turn toggle for paginated mode */}
+          {typography.readingMode === 'paginated' && (
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-xs text-[var(--text-secondary)]">点击两侧翻页</span>
+              <div className="grid flex-1 max-w-[230px] grid-cols-2 gap-1.5 rounded-xl bg-[var(--bg-muted)] p-1">
+                <button
+                  type="button"
+                  onClick={() => onChangeTypography({ tapToTurn: true })}
+                  className={`rounded-lg py-1.5 text-xs font-medium transition ${
+                    typography.tapToTurn !== false
+                      ? 'bg-[var(--bg-surface)] text-[var(--accent)] shadow-xs'
+                      : 'text-[var(--text-secondary)]'
+                  }`}
+                >
+                  开启
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onChangeTypography({ tapToTurn: false })}
+                  className={`rounded-lg py-1.5 text-xs font-medium transition ${
+                    typography.tapToTurn === false
+                      ? 'bg-[var(--bg-surface)] text-[var(--accent)] shadow-xs'
+                      : 'text-[var(--text-secondary)]'
+                  }`}
+                >
+                  仅滑动
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* Font Size */}
           <div className="flex items-center justify-between gap-3">
             <span className="text-xs text-[var(--text-secondary)]">字号</span>

@@ -1,4 +1,5 @@
 import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { ChevronLeft } from 'lucide-react';
 import type { BookSummary, DeviceType, TypographySettings } from '../../../shared/types';
 import { api } from '../api/client';
 import { getRawFontFamilyValue } from '../utils/device';
@@ -17,6 +18,7 @@ interface EpubReaderProps {
   typography: TypographySettings;
   effectiveTheme: 'light' | 'dark';
   deviceType: DeviceType;
+  chromeVisible: boolean;
   onTocLoaded: (items: EpubTocItem[]) => void;
   onRelocate: (snapshot: PositionSnapshot, meta: { userInitiated: boolean; chapterChanged?: boolean }) => void;
   onToggleChrome: () => void;
@@ -124,6 +126,7 @@ export const EpubReader = forwardRef<ReaderHandle, EpubReaderProps>(function Epu
     typography,
     effectiveTheme,
     deviceType,
+    chromeVisible,
     onTocLoaded,
     onRelocate,
     onToggleChrome,
@@ -144,8 +147,10 @@ export const EpubReader = forwardRef<ReaderHandle, EpubReaderProps>(function Epu
   const sectionCountRef = useRef<number>(Math.max(1, book.chapterCount));
   const typographyRef = useRef(typography);
   const themeRef = useRef(effectiveTheme);
+  const chromeVisibleRef = useRef(chromeVisible);
   typographyRef.current = typography;
   themeRef.current = effectiveTheme;
+  chromeVisibleRef.current = chromeVisible;
 
   const markUserInteraction = useCallback(() => {
     userInteractUntilRef.current = performance.now() + 2500;
@@ -287,6 +292,7 @@ export const EpubReader = forwardRef<ReaderHandle, EpubReaderProps>(function Epu
           }, { passive: true });
 
           let touchStart: { x: number; y: number; time: number } | null = null;
+          let lastSwipeAt = 0;
           doc.addEventListener('touchstart', (te: TouchEvent) => {
             if (te.touches.length === 1) {
               touchStart = {
@@ -309,6 +315,7 @@ export const EpubReader = forwardRef<ReaderHandle, EpubReaderProps>(function Epu
             touchStart = null;
 
             if (typographyRef.current.readingMode === 'paginated' && Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.2 && dt < 600) {
+              lastSwipeAt = performance.now();
               markUserInteraction();
               onHideChrome();
               if (dx < 0) void view.next();
@@ -317,6 +324,7 @@ export const EpubReader = forwardRef<ReaderHandle, EpubReaderProps>(function Epu
           }, { passive: true });
 
           doc.addEventListener('click', (ce: MouseEvent) => {
+            if (performance.now() - lastSwipeAt < 380) return;
             const sel = doc.getSelection?.();
             if (sel && sel.toString().trim().length > 0) return;
             const targetEl = ce.target as HTMLElement | null;
@@ -325,14 +333,33 @@ export const EpubReader = forwardRef<ReaderHandle, EpubReaderProps>(function Epu
               return;
             }
 
-            const winW = doc.defaultView?.innerWidth || window.innerWidth;
-            const relX = winW > 0 ? ce.clientX / winW : 0.5;
-            if (typographyRef.current.readingMode === 'paginated') {
-              if (relX < 0.3) {
+            if (chromeVisibleRef.current) {
+              onHideChrome();
+              return;
+            }
+
+            // Convert coordinates from foliate-js expanded iframe into true outer viewport coordinates
+            const frameEl = doc.defaultView?.frameElement as HTMLElement | null;
+            const frameRect = frameEl?.getBoundingClientRect();
+            const screenX = frameRect ? frameRect.left + ce.clientX : ce.clientX;
+            const screenY = frameRect ? frameRect.top + ce.clientY : ce.clientY;
+            const relX = window.innerWidth > 0 ? screenX / window.innerWidth : 0.5;
+            const relY = window.innerHeight > 0 ? screenY / window.innerHeight : 0.5;
+
+            if (relY < 0.12) {
+              onToggleChrome();
+              return;
+            }
+
+            if (
+              typographyRef.current.readingMode === 'paginated' &&
+              typographyRef.current.tapToTurn !== false
+            ) {
+              if (relX < 0.25) {
                 markUserInteraction();
                 onHideChrome();
                 void view.prev();
-              } else if (relX > 0.7) {
+              } else if (relX > 0.75) {
                 markUserInteraction();
                 onHideChrome();
                 void view.next();
@@ -542,12 +569,16 @@ export const EpubReader = forwardRef<ReaderHandle, EpubReaderProps>(function Epu
 
   return (
     <div className="relative flex h-full w-full flex-col overflow-hidden bg-[var(--bg-page)]">
-      {/* Subtle top running header */}
+      {/* Subtle top running header (tap to open menu) */}
       <div
-        className="flex shrink-0 items-center justify-between px-5 text-xs text-[var(--text-tertiary)]"
+        onClick={onToggleChrome}
+        className="flex shrink-0 cursor-pointer items-center justify-between px-4 text-xs text-[var(--text-tertiary)]"
         style={{ paddingTop: 'calc(env(safe-area-inset-top, 0px) + 8px)', paddingBottom: '4px' }}
       >
-        <span className="truncate pr-4">{runningTitle}</span>
+        <span className="flex min-w-0 items-center gap-1 truncate pr-4">
+          <ChevronLeft className="h-3.5 w-3.5 shrink-0 opacity-70" />
+          <span className="truncate">{runningTitle}</span>
+        </span>
         <span className="shrink-0 tabular-nums">{(runningPct * 100).toFixed(1)}%</span>
       </div>
 

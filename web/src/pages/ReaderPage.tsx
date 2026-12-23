@@ -225,6 +225,19 @@ export function ReaderPage() {
     };
   }, []);
 
+  // First-time mobile gesture hint
+  useEffect(() => {
+    if (loading || deviceType !== 'mobile') return;
+    try {
+      if (!localStorage.getItem('tfread_mobile_hint_seen')) {
+        localStorage.setItem('tfread_mobile_hint_seen', '1');
+        showToast('轻点顶部或屏幕中间呼出菜单 · 左右滑动翻页');
+      }
+    } catch {
+      // ignore
+    }
+  }, [deviceType, loading, showToast]);
+
   // Esc key closes open panels
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -389,6 +402,7 @@ export function ReaderPage() {
           initialTarget={initialTarget}
           typography={typography}
           deviceType={deviceType}
+          chromeVisible={chromeVisible}
           onRelocate={handleRelocate}
           onToggleChrome={() => setChromeVisible((v) => !v)}
           onHideChrome={() => setChromeVisible(false)}
@@ -402,6 +416,7 @@ export function ReaderPage() {
           typography={typography}
           effectiveTheme={effectiveTheme}
           deviceType={deviceType}
+          chromeVisible={chromeVisible}
           onTocLoaded={setEpubToc}
           onRelocate={handleRelocate}
           onToggleChrome={() => setChromeVisible((v) => !v)}

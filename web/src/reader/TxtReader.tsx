@@ -49,6 +49,7 @@ interface TxtReaderProps {
   initialTarget: ReaderJumpTarget;
   typography: TypographySettings;
   deviceType: DeviceType;
+  chromeVisible: boolean;
   onRelocate: (snapshot: PositionSnapshot, meta: { userInitiated: boolean; chapterChanged?: boolean }) => void;
   onToggleChrome: () => void;
   onHideChrome: () => void;
@@ -155,7 +156,17 @@ function getCharRectInContainer(container: HTMLElement, targetOffset: number): D
 }
 
 export const TxtReader = forwardRef<ReaderHandle, TxtReaderProps>(function TxtReader(
-  { book, chapters, initialTarget, typography, deviceType, onRelocate, onToggleChrome, onHideChrome },
+  {
+    book,
+    chapters,
+    initialTarget,
+    typography,
+    deviceType,
+    chromeVisible,
+    onRelocate,
+    onToggleChrome,
+    onHideChrome,
+  },
   ref,
 ) {
   const [chapterData, setChapterData] = useState<TxtChapterContent | null>(null);
@@ -182,6 +193,7 @@ export const TxtReader = forwardRef<ReaderHandle, TxtReaderProps>(function TxtRe
   });
   const suppressScrollReportUntilRef = useRef<number>(0);
   const touchStartRef = useRef<{ x: number; y: number; time: number; dragging: boolean } | null>(null);
+  const lastSwipeAtRef = useRef<number>(0);
   const wheelLockUntilRef = useRef<number>(0);
   const memCacheRef = useRef<Map<number, TxtChapterContent>>(new Map());
   const loadSeqRef = useRef(0);
@@ -658,28 +670,43 @@ export const TxtReader = forwardRef<ReaderHandle, TxtReaderProps>(function TxtRe
   // Tap zone click handler
   const handleStageClick = useCallback(
     (e: React.MouseEvent<HTMLDivElement>) => {
-      // Ignore if user selected text or clicked a button
+      // Suppress synthetic click emitted right after a horizontal swipe gesture
+      if (performance.now() - lastSwipeAtRef.current < 380) return;
+
+      // Ignore if user selected text or clicked an explicit button/link
       const selection = window.getSelection();
       if (selection && selection.toString().trim().length > 0) return;
       if ((e.target as HTMLElement).closest('button, a')) return;
 
-      const rect = e.currentTarget.getBoundingClientRect();
-      const relX = (e.clientX - rect.left) / rect.width;
+      // If toolbar is already open, tapping anywhere simply dismisses it without turning page
+      if (chromeVisible) {
+        onHideChrome();
+        return;
+      }
 
-      if (typography.readingMode === 'paginated') {
-        if (relX < 0.3) {
+      const rect = e.currentTarget.getBoundingClientRect();
+      const relX = rect.width > 0 ? (e.clientX - rect.left) / rect.width : 0.5;
+      const relY = rect.height > 0 ? (e.clientY - rect.top) / rect.height : 0.5;
+
+      // Top 12% of screen always opens the menu (never accidentally flips page when reaching for back/header)
+      if (relY < 0.12) {
+        onToggleChrome();
+        return;
+      }
+
+      if (typography.readingMode === 'paginated' && typography.tapToTurn !== false) {
+        if (relX < 0.25) {
           goPrevPage();
-        } else if (relX > 0.7) {
+        } else if (relX > 0.75) {
           goNextPage();
         } else {
           onToggleChrome();
         }
       } else {
-        // Scroll mode: center tap toggles toolbar
         onToggleChrome();
       }
     },
-    [goNextPage, goPrevPage, onToggleChrome, typography.readingMode],
+    [chromeVisible, goNextPage, goPrevPage, onHideChrome, onToggleChrome, typography.readingMode, typography.tapToTurn],
   );
 
   // Mobile horizontal swipe for paginated mode
@@ -718,6 +745,7 @@ export const TxtReader = forwardRef<ReaderHandle, TxtReaderProps>(function TxtRe
       const dt = Math.max(1, Date.now() - start.time);
       const velocity = Math.abs(dx) / dt;
       setDragOffsetX(0);
+      lastSwipeAtRef.current = performance.now();
 
       if (dx < -45 || (dx < -20 && velocity > 0.45)) {
         goNextPage();
@@ -871,9 +899,13 @@ export const TxtReader = forwardRef<ReaderHandle, TxtReaderProps>(function TxtRe
       onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
     >
-      {/* Subtle running header */}
+      {/* Subtle running header (tap anywhere on header to open menu) */}
       <div
-        className="flex shrink-0 items-center justify-between px-5 text-xs text-[var(--text-tertiary)]"
+        onClick={(e) => {
+          e.stopPropagation();
+          onToggleChrome();
+        }}
+        className="flex shrink-0 cursor-pointer items-center justify-between px-4 text-xs text-[var(--text-tertiary)]"
         style={{
           paddingTop: 'calc(env(safe-area-inset-top, 0px) + 10px)',
           paddingBottom: '6px',
@@ -882,7 +914,10 @@ export const TxtReader = forwardRef<ReaderHandle, TxtReaderProps>(function TxtRe
           margin: '0 auto',
         }}
       >
-        <span className="truncate pr-4">{chapterData?.title || book.title}</span>
+        <span className="flex min-w-0 items-center gap-1 truncate pr-4">
+          <ChevronLeft className="h-3.5 w-3.5 shrink-0 opacity-70" />
+          <span className="truncate">{chapterData?.title || book.title}</span>
+        </span>
         <span className="shrink-0 tabular-nums">
           {pageIndex + 1} / {totalPages}
         </span>

@@ -122,6 +122,7 @@ export interface TypographySettings {
   pageWidth: number;         // desktop px (560~960), mobile padding px (12~32)
   fontFamily: FontFamilyKey;
   readingMode: ReadingMode;
+  tapToTurn?: boolean;       // paginated mode: tap left/right 25% to flip pages (default true)
 }
 
 export interface AllUserSettings {
@@ -173,6 +174,7 @@ export const DEFAULT_TYPOGRAPHY_DESKTOP: TypographySettings = {
   pageWidth: 740,
   fontFamily: 'serif',
   readingMode: 'scroll',
+  tapToTurn: true,
 };
 
 export const DEFAULT_TYPOGRAPHY_MOBILE: TypographySettings = {
@@ -182,6 +184,7 @@ export const DEFAULT_TYPOGRAPHY_MOBILE: TypographySettings = {
   pageWidth: 20, // horizontal padding in px on mobile
   fontFamily: 'sans',
   readingMode: 'paginated',
+  tapToTurn: true,
 };
 
 export const DEFAULT_USER_SETTINGS: AllUserSettings = {

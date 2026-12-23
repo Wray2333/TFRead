@@ -353,6 +353,7 @@ export class SettingsRepository {
             parsed.readingMode === 'scroll' || parsed.readingMode === 'paginated'
               ? parsed.readingMode
               : fallback.readingMode,
+          tapToTurn: typeof parsed.tapToTurn === 'boolean' ? parsed.tapToTurn : true,
         };
       } catch {
         return { ...fallback };
