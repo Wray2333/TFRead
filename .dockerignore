@@ -1,0 +1,7 @@
+node_modules
+dist
+data
+.git
+.env
+*.md
+需求分析.txt
