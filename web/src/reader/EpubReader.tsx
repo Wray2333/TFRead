@@ -1,5 +1,5 @@
 import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
-import { ChevronLeft } from 'lucide-react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import type { BookSummary, DeviceType, TypographySettings } from '../../../shared/types';
 import { api } from '../api/client';
 import { getRawFontFamilyValue } from '../utils/device';
@@ -140,6 +140,8 @@ export const EpubReader = forwardRef<ReaderHandle, EpubReaderProps>(function Epu
   const [error, setError] = useState<string | null>(null);
   const [runningTitle, setRunningTitle] = useState(book.title);
   const [runningPct, setRunningPct] = useState(0);
+  const [currentSectionIdx, setCurrentSectionIdx] = useState(0);
+  const [totalSections, setTotalSections] = useState(Math.max(1, book.chapterCount));
 
   const currentSnapshotRef = useRef<PositionSnapshot | null>(null);
   const userInteractUntilRef = useRef<number>(0);
@@ -170,13 +172,32 @@ export const EpubReader = forwardRef<ReaderHandle, EpubReaderProps>(function Epu
       renderer.setAttribute('margin', `${responsiveMargin}px`);
       renderer.setAttribute('gap', '6%');
     } else {
+      // IMPORTANT: foliate-js parses --_max-inline-size with parseFloat() as px!
+      // Never pass "100%" or it collapses scrolled mode to 100px wide.
       const pad = Math.min(32, Math.max(12, t.pageWidth));
-      renderer.setAttribute('max-inline-size', '100%');
-      renderer.setAttribute('margin', `${pad}px`);
-      renderer.setAttribute('gap', '4%');
+      const vw = Math.max(320, window.innerWidth || 390);
+      // In scrolled mode gap = left/right padding; in paginated mode gap/2 = left/right padding
+      const desiredGapPx = isScroll ? pad : pad * 2;
+      const gapPct = Math.min(18, Math.max(2, (desiredGapPx / (vw + desiredGapPx)) * 100));
+
+      renderer.setAttribute('max-inline-size', '720px');
+      renderer.setAttribute('margin', '16px');
+      renderer.setAttribute('gap', `${gapPct.toFixed(2)}%`);
     }
     renderer.setStyles?.(buildEpubStylesheet(t, themeRef.current));
   }, [deviceType]);
+
+  // Re-apply responsive mobile gap on orientation change / window resize
+  useEffect(() => {
+    const onResize = () => {
+      const view = viewRef.current;
+      if (!view) return;
+      programmaticUntilRef.current = performance.now() + 900;
+      applyRendererLayout(view);
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, [applyRendererLayout]);
 
   // Re-apply layout/theme whenever typography or theme changes (without triggering user dirty state)
   useEffect(() => {
@@ -311,15 +332,14 @@ export const EpubReader = forwardRef<ReaderHandle, EpubReaderProps>(function Epu
             if (!touchStart || te.changedTouches.length !== 1) return;
             const dx = te.changedTouches[0].clientX - touchStart.x;
             const dy = te.changedTouches[0].clientY - touchStart.y;
-            const dt = Date.now() - touchStart.time;
             touchStart = null;
 
-            if (typographyRef.current.readingMode === 'paginated' && Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.2 && dt < 600) {
+            // foliate-js paginator already handles horizontal swipe snap natively;
+            // only record swipe/scroll gestures here to suppress synthetic trailing click.
+            if (Math.abs(dx) > 20 || Math.abs(dy) > 20) {
               lastSwipeAt = performance.now();
               markUserInteraction();
               onHideChrome();
-              if (dx < 0) void view.next();
-              else void view.prev();
             }
           }, { passive: true });
 
@@ -417,6 +437,7 @@ export const EpubReader = forwardRef<ReaderHandle, EpubReaderProps>(function Epu
           currentSnapshotRef.current = snapshot;
           setRunningTitle(chapterTitle);
           setRunningPct(percentage);
+          setCurrentSectionIdx(chapterIndex);
 
           const now = performance.now();
           const isUser =
@@ -436,6 +457,7 @@ export const EpubReader = forwardRef<ReaderHandle, EpubReaderProps>(function Epu
         }
 
         sectionCountRef.current = epubBook.sections?.length || Math.max(1, book.chapterCount);
+        setTotalSections(sectionCountRef.current);
         onTocLoaded(flattenToc(epubBook.toc));
         applyRendererLayout(view);
 
@@ -592,8 +614,53 @@ export const EpubReader = forwardRef<ReaderHandle, EpubReaderProps>(function Epu
         <div ref={containerRef} className="h-full w-full" />
       </div>
 
-      {/* Subtle safe-area footer spacer */}
-      <div style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }} />
+      {/* Subtle footer: in scrolled mode provide quick chapter nav for single-chapter sections */}
+      {typography.readingMode === 'scroll' ? (
+        <div
+          className="flex shrink-0 items-center justify-between border-t border-[var(--border-subtle)]/60 bg-[var(--bg-page)] px-4 pt-1.5 text-xs text-[var(--text-secondary)]"
+          style={{ paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 6px)' }}
+        >
+          <button
+            type="button"
+            disabled={currentSectionIdx <= 0}
+            onClick={() => {
+              const view = viewRef.current;
+              if (!view || currentSectionIdx <= 0) return;
+              markUserInteraction();
+              onHideChrome();
+              void view.goTo(currentSectionIdx - 1);
+            }}
+            className="flex items-center gap-0.5 rounded-lg px-2 py-1 hover:bg-[var(--bg-muted)] disabled:opacity-35"
+          >
+            <ChevronLeft className="h-3.5 w-3.5" />
+            上一章
+          </button>
+          <button
+            type="button"
+            onClick={onToggleChrome}
+            className="rounded-lg px-2.5 py-1 text-[11px] text-[var(--text-tertiary)] hover:bg-[var(--bg-muted)]"
+          >
+            {currentSectionIdx + 1} / {totalSections}
+          </button>
+          <button
+            type="button"
+            disabled={currentSectionIdx >= totalSections - 1}
+            onClick={() => {
+              const view = viewRef.current;
+              if (!view || currentSectionIdx + 1 >= totalSections) return;
+              markUserInteraction();
+              onHideChrome();
+              void view.goTo(currentSectionIdx + 1);
+            }}
+            className="flex items-center gap-0.5 rounded-lg px-2 py-1 hover:bg-[var(--bg-muted)] disabled:opacity-35"
+          >
+            下一章
+            <ChevronRight className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      ) : (
+        <div style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }} />
+      )}
     </div>
   );
 });

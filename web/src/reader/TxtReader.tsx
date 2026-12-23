@@ -385,22 +385,19 @@ export const TxtReader = forwardRef<ReaderHandle, TxtReaderProps>(function TxtRe
     return () => ro.disconnect();
   }, [typography.readingMode]);
 
-  // Keep charOffset anchored whenever typography or reading mode changes
-  useEffect(() => {
-    pendingRestoreRef.current = { charOffset: currentCharOffsetRef.current };
-    suppressScrollReportUntilRef.current = performance.now() + 400;
-  }, [
-    typography.fontSize,
-    typography.lineHeight,
-    typography.paragraphSpacing,
-    typography.pageWidth,
-    typography.fontFamily,
-    typography.readingMode,
-  ]);
+  // Keep charOffset anchored BEFORE the restore layout effect whenever typography or reading mode changes
+  const prevLayoutSigRef = useRef<string>('');
+  const layoutSig = `${typography.fontSize}|${typography.lineHeight}|${typography.paragraphSpacing}|${typography.pageWidth}|${typography.fontFamily}|${typography.readingMode}`;
 
   // Restore exact scroll or paginated column after render / layout change
   useLayoutEffect(() => {
     if (!chapterData) return;
+
+    if (prevLayoutSigRef.current && prevLayoutSigRef.current !== layoutSig) {
+      pendingRestoreRef.current = { charOffset: currentCharOffsetRef.current };
+      suppressScrollReportUntilRef.current = performance.now() + 450;
+    }
+    prevLayoutSigRef.current = layoutSig;
 
     if (typography.readingMode === 'scroll') {
       const scroller = scrollContainerRef.current;
