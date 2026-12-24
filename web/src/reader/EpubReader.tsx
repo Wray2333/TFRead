@@ -44,6 +44,11 @@ interface FoliateViewElement extends HTMLElement {
     next: () => Promise<void>;
     prev: () => Promise<void>;
     goTo: (target: unknown) => Promise<void>;
+    addEventListener: (type: string, listener: EventListener) => void;
+    removeEventListener: (type: string, listener: EventListener) => void;
+    size?: number;
+    viewSize?: number;
+    end?: number;
   };
   open: (book: unknown) => Promise<void>;
   init: (opts: { lastLocation?: string; showTextStart?: boolean }) => Promise<void>;
@@ -142,6 +147,7 @@ export const EpubReader = forwardRef<ReaderHandle, EpubReaderProps>(function Epu
   const [runningPct, setRunningPct] = useState(0);
   const [currentSectionIdx, setCurrentSectionIdx] = useState(0);
   const [totalSections, setTotalSections] = useState(Math.max(1, book.chapterCount));
+  const [atChapterEnd, setAtChapterEnd] = useState(false);
 
   const currentSnapshotRef = useRef<PositionSnapshot | null>(null);
   const userInteractUntilRef = useRef<number>(0);
@@ -203,6 +209,9 @@ export const EpubReader = forwardRef<ReaderHandle, EpubReaderProps>(function Epu
   useEffect(() => {
     const view = viewRef.current;
     if (!view) return;
+    if (typography.readingMode !== 'scroll') {
+      setAtChapterEnd(false);
+    }
     programmaticUntilRef.current = performance.now() + 900;
     applyRendererLayout(view);
   }, [
@@ -461,6 +470,21 @@ export const EpubReader = forwardRef<ReaderHandle, EpubReaderProps>(function Epu
         onTocLoaded(flattenToc(epubBook.toc));
         applyRendererLayout(view);
 
+        const checkChapterEnd = () => {
+          if (typographyRef.current.readingMode !== 'scroll') {
+            setAtChapterEnd(false);
+            return;
+          }
+          const r = view.renderer;
+          const size = r?.size ?? 0;
+          const viewSize = r?.viewSize ?? 0;
+          const end = r?.end ?? 0;
+          const reached = viewSize > 0 && (viewSize <= size + 24 || end >= viewSize - 48);
+          setAtChapterEnd(reached);
+        };
+        view.renderer?.addEventListener('scroll', checkChapterEnd);
+        view.addEventListener('relocate', checkChapterEnd);
+
         if (initialTarget.cfi) {
           await view.init({ lastLocation: initialTarget.cfi });
         } else if (initialTarget.percentage && initialTarget.percentage > 0) {
@@ -612,55 +636,54 @@ export const EpubReader = forwardRef<ReaderHandle, EpubReaderProps>(function Epu
           </div>
         )}
         <div ref={containerRef} className="h-full w-full" />
+
+        {/* Only show minimal chapter switch pill when scrolled to the very end of the chapter */}
+        {typography.readingMode === 'scroll' && atChapterEnd && !chromeVisible && !loading && (
+          <div
+            className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex justify-center px-4"
+            style={{ paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 14px)' }}
+          >
+            <div className="pointer-events-auto flex items-center gap-2 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)]/95 px-2.5 py-1.5 text-xs shadow-[var(--shadow-float)] backdrop-blur-md">
+              <button
+                type="button"
+                disabled={currentSectionIdx <= 0}
+                onClick={() => {
+                  const view = viewRef.current;
+                  if (!view || currentSectionIdx <= 0) return;
+                  setAtChapterEnd(false);
+                  markUserInteraction();
+                  onHideChrome();
+                  void view.goTo(currentSectionIdx - 1);
+                }}
+                className="flex items-center gap-0.5 rounded-full px-2.5 py-1 text-[var(--text-primary)] transition hover:bg-[var(--bg-muted)] disabled:opacity-35"
+              >
+                <ChevronLeft className="h-3.5 w-3.5" />
+                上一章
+              </button>
+              <span className="h-3 w-[1px] bg-[var(--border-subtle)]" />
+              <button
+                type="button"
+                disabled={currentSectionIdx >= totalSections - 1}
+                onClick={() => {
+                  const view = viewRef.current;
+                  if (!view || currentSectionIdx + 1 >= totalSections) return;
+                  setAtChapterEnd(false);
+                  markUserInteraction();
+                  onHideChrome();
+                  void view.goTo(currentSectionIdx + 1);
+                }}
+                className="flex items-center gap-0.5 rounded-full bg-[var(--accent)] px-3 py-1 font-medium text-white transition hover:bg-[var(--accent-hover)] disabled:opacity-35"
+              >
+                下一章
+                <ChevronRight className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
-      {/* Subtle footer: in scrolled mode provide quick chapter nav for single-chapter sections */}
-      {typography.readingMode === 'scroll' ? (
-        <div
-          className="flex shrink-0 items-center justify-between border-t border-[var(--border-subtle)]/60 bg-[var(--bg-page)] px-4 pt-1.5 text-xs text-[var(--text-secondary)]"
-          style={{ paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 6px)' }}
-        >
-          <button
-            type="button"
-            disabled={currentSectionIdx <= 0}
-            onClick={() => {
-              const view = viewRef.current;
-              if (!view || currentSectionIdx <= 0) return;
-              markUserInteraction();
-              onHideChrome();
-              void view.goTo(currentSectionIdx - 1);
-            }}
-            className="flex items-center gap-0.5 rounded-lg px-2 py-1 hover:bg-[var(--bg-muted)] disabled:opacity-35"
-          >
-            <ChevronLeft className="h-3.5 w-3.5" />
-            上一章
-          </button>
-          <button
-            type="button"
-            onClick={onToggleChrome}
-            className="rounded-lg px-2.5 py-1 text-[11px] text-[var(--text-tertiary)] hover:bg-[var(--bg-muted)]"
-          >
-            {currentSectionIdx + 1} / {totalSections}
-          </button>
-          <button
-            type="button"
-            disabled={currentSectionIdx >= totalSections - 1}
-            onClick={() => {
-              const view = viewRef.current;
-              if (!view || currentSectionIdx + 1 >= totalSections) return;
-              markUserInteraction();
-              onHideChrome();
-              void view.goTo(currentSectionIdx + 1);
-            }}
-            className="flex items-center gap-0.5 rounded-lg px-2 py-1 hover:bg-[var(--bg-muted)] disabled:opacity-35"
-          >
-            下一章
-            <ChevronRight className="h-3.5 w-3.5" />
-          </button>
-        </div>
-      ) : (
-        <div style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }} />
-      )}
+      {/* Clean safe-area bottom spacer */}
+      <div style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }} />
     </div>
   );
 });
